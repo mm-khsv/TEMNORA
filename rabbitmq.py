@@ -113,7 +113,7 @@ def publish_message(message):
             connection.close()
 
 
-def publish_and_wait(message, timeout=30):
+def publish_and_wait(message, timeout=180):
 
     connection = create_connection_with_retry()
 

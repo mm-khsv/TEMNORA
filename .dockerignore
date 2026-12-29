@@ -14,15 +14,18 @@ logs/
 
 .env
 .env.*
+!.env.example
 
 .vscode/
 .idea/
 
-.pytest_cache/
+.pytest_cache
 .mypy_cache/
 .ruff_cache/
 
 *.egg-info/
+node_modules/
+frontend/dist/
 
 Dockerfile
 docker-compose.yml

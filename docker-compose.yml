@@ -1,97 +1,142 @@
+name: temnora
+
 services:
+  frontend:
+    build:
+      context: ./frontend
+      target: development
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-5173}:5173"
+    depends_on:
+      api:
+        condition: service_healthy
 
   api:
-    image: langgraph-temperature-agent-api:1.0.0
-    container_name: fridge-agent
-
-    ports:
-      - "8000:8000"
-
-    depends_on:
-      postgres:
-        condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
-
+    build:
+      context: .
+      target: runtime
+    command: ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "8000"]
+    restart: unless-stopped
     env_file:
-      - .env
-
-    volumes:
-      - ./logs:/app/logs
-
-
-  postgres:
-    image: postgres:17
-    container_name: fridge-agent-db
-
+      - path: .env
+        required: false
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
-
+      POSTGRES_USER: ${POSTGRES_USER:-temnora}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-temnora_local}
+      POSTGRES_DB: ${POSTGRES_DB:-temnora}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      RABBITMQ_USER: ${RABBITMQ_USER:-temnora}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-temnora_local}
+      RABBITMQ_HOST: rabbitmq
+      MONGO_USERNAME: ${MONGO_USERNAME:-temnora}
+      MONGO_PASSWORD: ${MONGO_PASSWORD:-temnora_local}
+      MONGO_HOST: mongodb
+      MONGO_PORT: 27017
+      MONGO_DB: ${MONGO_DB:-temnora}
+      FRONTEND_ORIGINS: http://localhost:${FRONTEND_PORT:-5173}
+      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+      CLOUDFLARE_MODEL: ${CLOUDFLARE_MODEL:-@cf/google/gemma-4-26b-a4b-it}
     ports:
-      - "5432:5432"
-
+      - "${API_PORT:-8000}:8000"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-
-
-  rabbitmq:
-    image: rabbitmq:4-management
-    container_name: fridge-agent-rabbitmq
-
-    environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
-
-    ports:
-      - "5672:5672"
-      - "15672:15672"
-
-    healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-
-
-  worker:
-    image: langgraph-temperature-agent-api:1.0.0
-    container_name: fridge-agent-worker
-
-    command: ["python", "worker.py"]
-
+      - application_logs:/app/logs
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
       mongodb:
-        condition: service_started
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
 
-
+  worker:
+    build:
+      context: .
+      target: runtime
+    command: ["python", "worker.py"]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    volumes:
+      - application_logs:/app/logs
     env_file:
-      - .env
+      - path: .env
+        required: false
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-temnora}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-temnora_local}
+      POSTGRES_DB: ${POSTGRES_DB:-temnora}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      RABBITMQ_USER: ${RABBITMQ_USER:-temnora}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-temnora_local}
+      RABBITMQ_HOST: rabbitmq
+      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+      CLOUDFLARE_MODEL: ${CLOUDFLARE_MODEL:-@cf/google/gemma-4-26b-a4b-it}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-temnora}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-temnora_local}
+      POSTGRES_DB: ${POSTGRES_DB:-temnora}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-temnora}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-temnora_local}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    ports:
+      - "${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
   mongodb:
     image: mongo:8
-    container_name: fridge-agent-mongodb
     restart: unless-stopped
-
-    ports:
-      - "${MONGO_PORT}:27017"
-
     environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USERNAME}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
-
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USERNAME:-temnora}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-temnora_local}
     volumes:
       - mongodb_data:/data/db
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --username \"$${MONGO_INITDB_ROOT_USERNAME}\" --password \"$${MONGO_INITDB_ROOT_PASSWORD}\" --authenticationDatabase admin --eval \"db.adminCommand('ping').ok\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
 volumes:
   postgres_data:
+  rabbitmq_data:
   mongodb_data:
+  application_logs:

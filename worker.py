@@ -1,6 +1,9 @@
 import json
 import time
 
+from dotenv import load_dotenv
+load_dotenv()
+
 import pika
 
 from logger import logger
