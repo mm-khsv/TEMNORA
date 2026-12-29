@@ -1,4 +1,10 @@
+import os
+
+from dotenv import load_dotenv
+load_dotenv()
+
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 import time
@@ -13,6 +19,24 @@ app = FastAPI(
     title="Smart Refrigerator Agent"
 )
 
+allowed_origins = [
+    origin.strip()
+    for origin in os.getenv("FRONTEND_ORIGINS", "http://localhost:5173").split(",")
+    if origin.strip()
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
+)
+
+
+@app.get("/health")
+def health():
+    """Liveness/readiness endpoint for the Compose frontend dependency."""
+    return {"status": "ok"}
 
 
 class UserRequest(BaseModel):
@@ -155,7 +179,12 @@ def chat(
         )
 
         return {
-            "answer": result["answer"]
+            "answer": result["answer"],
+            "request_id": result.get("request_id", request_id),
+            "before_temperature": result.get("before_temperature"),
+            "after_temperature": result.get("after_temperature"),
+            "success": success,
+            "error": error or None,
         }
 
     except TimeoutError:

@@ -4,3 +4,4 @@ graph.png
 .venv/
 .env
 logs/
+*.tsbuildinfo
